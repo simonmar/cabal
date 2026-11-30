@@ -6,7 +6,9 @@ module Test.Cabal.Plan
   ( Plan (..)
   , DistDirOrBinFile (..)
   , InstallItem (..)
+  , ConfiguredInplace (..)
   , ConfiguredGlobal (..)
+  , BuildSettings (..)
   , Revision (..)
   , planDistDir
   , buildInfoFile
@@ -15,6 +17,7 @@ module Test.Cabal.Plan
 import Control.Monad
 import Data.Aeson
 import Data.Aeson.Types
+import Data.Map (Map)
 import Data.Text qualified as Text
 import Distribution.Package
 import Distribution.Parsec (eitherParsec, simpleParsec)
@@ -40,6 +43,7 @@ data ConfiguredInplace = ConfiguredInplace
   , configuredInplaceVersion :: Version
   , configuredInplaceRevision :: Revision
   , configuredInplaceComponentName :: Maybe ComponentName
+  , configuredInplaceBuildSettings :: Maybe BuildSettings
   }
   deriving (Show)
 
@@ -49,8 +53,22 @@ data ConfiguredGlobal = ConfiguredGlobal
   , configuredGlobalVersion :: Version
   , configuredGlobalRevision :: Revision
   , configuredGlobalComponentName :: Maybe ComponentName
+  , configuredGlobalBuildSettings :: Maybe BuildSettings
   }
   deriving (Show)
+
+-- | Some of the settings that cabal configures a unit with.
+data BuildSettings = BuildSettings
+  { buildSettingsOptimization :: Int
+  , buildSettingsExtraLibDirs :: [FilePath]
+  , buildSettingsProgramOptions :: Map String [String]
+  }
+  deriving (Show)
+
+instance FromJSON BuildSettings where
+  parseJSON (Object v) =
+    BuildSettings <$> v .: "optimization" <*> v .: "extra-lib-dirs" <*> v .: "program-options"
+  parseJSON invalid = typeMismatch "BuildSettings" invalid
 
 newtype Revision = Revision Int
   deriving (Show, Eq, FromJSON)
@@ -82,7 +100,8 @@ instance FromJSON ConfiguredInplace where
     pkg_version <- v .: "pkg-version"
     pkg_revision <- v .: "pkg-revision"
     component_name <- v .:? "component-name"
-    return (ConfiguredInplace dist_dir build_info pkg_name pkg_version pkg_revision component_name)
+    build_settings <- v .:? "build-settings"
+    return (ConfiguredInplace dist_dir build_info pkg_name pkg_version pkg_revision component_name build_settings)
   parseJSON invalid = typeMismatch "ConfiguredInplace" invalid
 
 instance FromJSON ConfiguredGlobal where
@@ -92,7 +111,8 @@ instance FromJSON ConfiguredGlobal where
     pkg_version <- v .: "pkg-version"
     pkg_revision <- v .: "pkg-revision"
     component_name <- v .:? "component-name"
-    return (ConfiguredGlobal bin_file pkg_name pkg_version pkg_revision component_name)
+    build_settings <- v .:? "build-settings"
+    return (ConfiguredGlobal bin_file pkg_name pkg_version pkg_revision component_name build_settings)
   parseJSON invalid = typeMismatch "ConfiguredGlobal" invalid
 
 instance FromJSON PackageName where
