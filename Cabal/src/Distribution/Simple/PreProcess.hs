@@ -37,6 +37,7 @@ module Distribution.Simple.PreProcess
   , ppAlex
   , ppUnlit
   , platformDefines
+  , platformDefines'
   , unsorted
   )
 where
@@ -723,8 +724,15 @@ getCppOptions bi lbi =
     ++ [opt | opt@('-' : c : _) <- map T.unpack (PD.ccOptions bi ++ PD.cxxOptions bi), c `elem` "DIU"]
 
 platformDefines :: LocalBuildInfo -> [String]
-platformDefines lbi =
-  case compilerFlavor comp of
+platformDefines lbi = platformDefines' (compilerId (compiler lbi)) (hostPlatform lbi)
+
+-- | The C preprocessor definitions that describe the compiler and the
+-- platform that a package is built for. This is what 'platformDefines' gives
+-- for a 'LocalBuildInfo', for a caller that knows only which compiler and
+-- platform the package is built with.
+platformDefines' :: CompilerId -> Platform -> [String]
+platformDefines' (CompilerId flavor version) (Platform hostArch hostOS) =
+  case flavor of
     GHC ->
       ["-D__GLASGOW_HASKELL__=" ++ versionInt version]
         ++ ["-D" ++ os ++ "_BUILD_OS=1"]
@@ -733,9 +741,6 @@ platformDefines lbi =
         ++ map (\arch' -> "-D" ++ arch' ++ "_HOST_ARCH=1") archStr
     _ -> []
   where
-    comp = compiler lbi
-    Platform hostArch hostOS = hostPlatform lbi
-    version = compilerVersion comp
     -- TODO: move this into the compiler abstraction
     -- FIXME: this forces GHC's crazy 4.8.2 -> 408 convention on all
     -- the other compilers. Check if that's really what they want.
