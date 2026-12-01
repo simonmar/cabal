@@ -61,6 +61,7 @@ import Distribution.Simple.Program.Types
   )
 import Distribution.Simple.Utils
 import Distribution.System
+import qualified Distribution.Types.LocalBuildConfig as LBC
 import Distribution.Types.Version
   ( mkVersion
   )
@@ -82,7 +83,7 @@ import qualified Data.Map as Map
 import qualified Data.Set as Set
 import qualified Data.Text as Text
 
-import System.Directory (makeAbsolute)
+import System.Directory (getCurrentDirectory, makeAbsolute)
 import System.FilePath
 import System.IO
 
@@ -114,10 +115,11 @@ writePlanExternalRepresentation
     absolutePackageDbs <- traverse (traverse makeAbsolute) packageDbs
     progdb <- absoluteProgramPaths (pkgConfigCompilerProgs elaboratedSharedConfig)
     let sharedConfig = elaboratedSharedConfig{pkgConfigCompilerProgs = progdb}
+    cwd <- getCurrentDirectory
     writeFileAtomic (distProjectCacheFile distDirLayout "plan.json")
       $ BB.toLazyByteString
         . J.encodeToBuilder
-      $ encodePlanAsJson distDirLayout absolutePackageDbs elaboratedInstallPlan sharedConfig
+      $ encodePlanAsJson distDirLayout cwd absolutePackageDbs elaboratedInstallPlan sharedConfig
 
 -- | Make the paths of the configured programs absolute.
 --
@@ -136,8 +138,10 @@ absoluteProgramPaths progdb = do
 
 -- | Renders a subset of the elaborated install plan in a semi-stable JSON
 -- format.
-encodePlanAsJson :: DistDirLayout -> PackageDBStackCWD -> ElaboratedInstallPlan -> ElaboratedSharedConfig -> J.Value
-encodePlanAsJson distDirLayout packageDbs elaboratedInstallPlan elaboratedSharedConfig =
+--
+-- The 'FilePath' is the directory that cabal was run in.
+encodePlanAsJson :: DistDirLayout -> FilePath -> PackageDBStackCWD -> ElaboratedInstallPlan -> ElaboratedSharedConfig -> J.Value
+encodePlanAsJson distDirLayout cwd packageDbs elaboratedInstallPlan elaboratedSharedConfig =
   -- TODO: [nice to have] include all of the sharedPackageConfig and all of
   --      the parts of the elaboratedInstallPlan
   J.object
@@ -190,6 +194,68 @@ encodePlanAsJson distDirLayout packageDbs elaboratedInstallPlan elaboratedShared
             )
         | prog <- configuredPrograms progdb
         ]
+
+    -- The settings that cabal configures the unit with. Each key is named
+    -- after the field of the project file that sets it. The values are the
+    -- ones that cabal decided on, which aren't always the ones that the user
+    -- asked for. For example, cabal builds a profiling library if a package
+    -- that depends on it needs one, and turns options off that the compiler
+    -- doesn't support.
+    buildSettingsToJ :: ElaboratedConfiguredPackage -> J.Value
+    buildSettingsToJ elab =
+      J.object
+        [ "library-vanilla" J..= LBC.withVanillaLib opts
+        , "library-profiling" J..= LBC.withProfLib opts
+        , "profiling-shared" J..= LBC.withProfLibShared opts
+        , "shared" J..= LBC.withSharedLib opts
+        , "static" J..= LBC.withStaticLib opts
+        , "library-bytecode" J..= LBC.withBytecodeLib opts
+        , "library-for-ghci" J..= LBC.withGHCiLib opts
+        , "executable-dynamic" J..= LBC.withDynExe opts
+        , "executable-static" J..= LBC.withFullyStaticExe opts
+        , "executable-profiling" J..= LBC.withProfExe opts
+        , "library-profiling-detail" J..= J.String (showProfDetailLevel (LBC.withProfLibDetail opts))
+        , "profiling-detail" J..= J.String (showProfDetailLevel (LBC.withProfExeDetail opts))
+        , "optimization" J..= fromEnum (LBC.withOptimization opts)
+        , "debug-info" J..= fromEnum (LBC.withDebugInfo opts)
+        , "split-sections" J..= LBC.splitSections opts
+        , "split-objs" J..= LBC.splitObjs opts
+        , "library-stripping" J..= LBC.stripLibs opts
+        , "executable-stripping" J..= LBC.stripExes opts
+        , "coverage" J..= LBC.exeCoverage opts
+        , "library-coverage" J..= LBC.libCoverage opts
+        , "relocatable" J..= LBC.relocatable opts
+        , "configure-options" J..= map J.String (elabConfigureScriptArgs elab)
+        , "extra-lib-dirs" J..= map J.String (elabExtraLibDirs elab)
+        , "extra-lib-dirs-static" J..= map J.String (elabExtraLibDirsStatic elab)
+        , "extra-include-dirs" J..= map J.String (elabExtraIncludeDirs elab)
+        , "extra-framework-dirs" J..= map J.String (elabExtraFrameworkDirs elab)
+        , "extra-prog-path" J..= map J.String (elabProgramPathExtra elab)
+        , "program-locations"
+            J..= J.object
+              [ name J..= J.String (absolute path)
+              | (name, path) <- Map.toList (elabProgramPaths elab)
+              ]
+        , "program-options"
+            J..= J.object
+              [ name J..= map J.String args
+              | (name, args) <- Map.toList (elabProgramArgs elab)
+              ]
+        , -- The test and benchmark options are templates. Cabal expands
+          -- their variables, such as $test-suite, when it runs each test
+          -- suite or benchmark, so they are given here unexpanded.
+          "test-options" J..= map (J.String . InstallDirs.fromPathTemplate) (elabTestTestOptions elab)
+        , "benchmark-options" J..= map (J.String . InstallDirs.fromPathTemplate) (elabBenchmarkOptions elab)
+        ]
+      where
+        opts = elabBuildOptions elab
+        -- Cabal runs a program at a relative path such as @bin/gcc@ from
+        -- the directory that cabal was run in, which a reader of plan.json
+        -- can't know. A bare name such as @clang@ is left alone, because
+        -- Cabal looks for it on the search path.
+        absolute path
+          | isRelative path && any isPathSeparator path = cwd </> path
+          | otherwise = path
 
     installPlanToJ :: ElaboratedInstallPlan -> [J.Value]
     installPlanToJ = map planPackageToJ . InstallPlan.toList
@@ -251,6 +317,7 @@ encodePlanAsJson distDirLayout packageDbs elaboratedInstallPlan elaboratedShared
           ++ [ "pkg-src-sha256" J..= J.String (showHashValue hash)
              | Just hash <- [elabPkgSourceHash elab]
              ]
+          ++ ["build-settings" J..= buildSettingsToJ elab]
           ++ ( case elabBuildStyle elab of
                 BuildInplaceOnly{} ->
                   ["dist-dir" J..= J.String dist_dir] ++ [buildInfoFileLocation]
