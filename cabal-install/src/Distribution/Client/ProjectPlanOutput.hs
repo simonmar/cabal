@@ -50,6 +50,15 @@ import Distribution.Simple.GHC
   , simpleGhcEnvironmentFile
   , writeGhcEnvironmentFile
   )
+import Distribution.Simple.Program.Db
+  ( ProgramDb (..)
+  , configuredPrograms
+  )
+import Distribution.Simple.Program.Types
+  ( ConfiguredProgram (..)
+  , ProgramLocation (..)
+  , programPath
+  )
 import Distribution.Simple.Utils
 import Distribution.System
 import Distribution.Types.Version
@@ -103,10 +112,27 @@ writePlanExternalRepresentation
     -- The paths of the package dbs are relative to the current directory,
     -- which a reader of the file doesn't know.
     absolutePackageDbs <- traverse (traverse makeAbsolute) packageDbs
+    progdb <- absoluteProgramPaths (pkgConfigCompilerProgs elaboratedSharedConfig)
+    let sharedConfig = elaboratedSharedConfig{pkgConfigCompilerProgs = progdb}
     writeFileAtomic (distProjectCacheFile distDirLayout "plan.json")
       $ BB.toLazyByteString
         . J.encodeToBuilder
-      $ encodePlanAsJson distDirLayout absolutePackageDbs elaboratedInstallPlan elaboratedSharedConfig
+      $ encodePlanAsJson distDirLayout absolutePackageDbs elaboratedInstallPlan sharedConfig
+
+-- | Make the paths of the configured programs absolute.
+--
+-- If the user gives a relative path for a program, such as @bin/gcc@, Cabal
+-- keeps it relative to the directory that cabal was run in. A reader of
+-- plan.json can't know that directory.
+absoluteProgramPaths :: ProgramDb -> IO ProgramDb
+absoluteProgramPaths progdb = do
+  progs <- traverse absolute (configuredProgs progdb)
+  return progdb{configuredProgs = progs}
+  where
+    absolute prog = do
+      let location = programLocation prog
+      path <- makeAbsolute (locationPath location)
+      return prog{programLocation = location{locationPath = path}}
 
 -- | Renders a subset of the elaborated install plan in a semi-stable JSON
 -- format.
@@ -124,6 +150,7 @@ encodePlanAsJson distDirLayout packageDbs elaboratedInstallPlan elaboratedShared
     , "os" J..= jdisplay os
     , "arch" J..= jdisplay arch
     , "package-dbs" J..= map packageDbToJ packageDbs
+    , "programs" J..= programsToJ (pkgConfigCompilerProgs elaboratedSharedConfig)
     , "install-plan" J..= installPlanToJ elaboratedInstallPlan
     ]
   where
@@ -147,6 +174,22 @@ encodePlanAsJson distDirLayout packageDbs elaboratedInstallPlan elaboratedShared
 
     plat :: Platform
     plat@(Platform arch os) = pkgConfigPlatform elaboratedSharedConfig
+
+    -- The arguments are in the order that Cabal passes them to the program.
+    -- Each package can change these settings, so a package's build may use
+    -- a different path or more arguments than are given here.
+    programsToJ :: ProgramDb -> J.Value
+    programsToJ progdb =
+      J.object
+        [ programId prog
+          J..= J.object
+            ( [ "path" J..= J.String (programPath prog)
+              , "args" J..= map J.String (programDefaultArgs prog ++ programOverrideArgs prog)
+              ]
+                ++ ["version" J..= jdisplay v | Just v <- [programVersion prog]]
+            )
+        | prog <- configuredPrograms progdb
+        ]
 
     installPlanToJ :: ElaboratedInstallPlan -> [J.Value]
     installPlanToJ = map planPackageToJ . InstallPlan.toList
