@@ -1,7 +1,7 @@
 ---
 synopsis: "`plan-targets.json` says which units of `plan.json` a command needs"
 packages: [cabal-install]
-prs: TODO
+prs: 12691
 ---
 
 Each command that selects targets from the plan, such as `cabal build`,
