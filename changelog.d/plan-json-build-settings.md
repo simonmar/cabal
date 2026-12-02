@@ -1,5 +1,5 @@
 ---
-synopsis: "`plan.json` gives the settings that each unit is configured with"
+synopsis: "`plan.json` gives the settings and the source directory of each unit"
 packages: [cabal-install]
 prs: 12676
 ---
@@ -11,3 +11,9 @@ gives the settings that cabal configures the unit with, such as
 of the project file that sets it. The values are the ones that cabal decided
 on, which can differ from what the user asked for. For example, cabal builds
 a profiling library for a package if a package that depends on it needs one.
+
+Each unit that is built in place also has a new field, `src-dir`, next to
+its `dist-dir`. It is the directory that the unit is built from. For a local
+package that is the package's own directory. A package from a tarball, a
+package repository or a source repository is unpacked into the project's
+dist directory, and `src-dir` is where it is unpacked to.

@@ -320,7 +320,10 @@ encodePlanAsJson distDirLayout cwd packageDbs elaboratedInstallPlan elaboratedSh
           ++ ["build-settings" J..= buildSettingsToJ elab]
           ++ ( case elabBuildStyle elab of
                 BuildInplaceOnly{} ->
-                  ["dist-dir" J..= J.String dist_dir] ++ [buildInfoFileLocation]
+                  [ "dist-dir" J..= J.String dist_dir
+                  , "src-dir" J..= J.String src_dir
+                  , buildInfoFileLocation
+                  ]
                 BuildAndInstall ->
                   -- TODO: install dirs?
                   []
@@ -430,6 +433,15 @@ encodePlanAsJson distDirLayout cwd packageDbs elaboratedInstallPlan elaboratedSh
               , "tag" J..= fmap (J.String . Text.unpack) srpTag
               , "subdir" J..= fmap J.String srpSubdir
               ]
+
+        -- A package that is built in place is built from its own directory
+        -- if it is a local one. Otherwise, it is unpacked into the project's
+        -- dist directory, whether it comes from a tarball, a package
+        -- repository or a source repository, and built from there.
+        src_dir :: FilePath
+        src_dir = case elabPkgSourceLocation elab of
+          LocalUnpackedPackage dir -> dir
+          _ -> distUnpackedSrcDirectory distDirLayout (elabPkgSourceId elab)
 
         dist_dir :: FilePath
         dist_dir =

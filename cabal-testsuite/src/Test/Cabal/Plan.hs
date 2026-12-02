@@ -60,6 +60,7 @@ data InstallItem
 -- local or inplace package
 data ConfiguredInplace = ConfiguredInplace
   { configuredInplaceDistDir :: FilePath
+  , configuredInplaceSrcDir :: Maybe FilePath
   , configuredInplaceBuildInfo :: Maybe FilePath
   , configuredInplacePackageName :: PackageName
   , configuredInplaceVersion :: Version
@@ -136,13 +137,14 @@ instance FromJSON InstallItem where
 instance FromJSON ConfiguredInplace where
   parseJSON (Object v) = do
     dist_dir <- v .: "dist-dir"
+    src_dir <- v .:? "src-dir"
     build_info <- v .:? "build-info"
     pkg_name <- v .: "pkg-name"
     pkg_version <- v .: "pkg-version"
     pkg_revision <- v .: "pkg-revision"
     component_name <- v .:? "component-name"
     build_settings <- v .:? "build-settings"
-    return (ConfiguredInplace dist_dir build_info pkg_name pkg_version pkg_revision component_name build_settings)
+    return (ConfiguredInplace dist_dir src_dir build_info pkg_name pkg_version pkg_revision component_name build_settings)
   parseJSON invalid = typeMismatch "ConfiguredInplace" invalid
 
 instance FromJSON ConfiguredGlobal where
