@@ -345,6 +345,7 @@ encodePlanAsJson distDirLayout cwd packageDbs elaboratedInstallPlan elaboratedSh
               ]
         , "style" J..= J.String (style2str (elabLocalToProject elab) (elabBuildStyle elab))
         , "pkg-src" J..= packageLocationToJ (elabPkgSourceLocation elab)
+        , "build-type" J..= jdisplay (PD.buildType (elabPkgDescription elab))
         ]
           ++ [ "pkg-cabal-sha256" J..= J.String (showHashValue hash)
              | Just hash <- [fmap hashValue (elabPkgDescriptionOverride elab)]

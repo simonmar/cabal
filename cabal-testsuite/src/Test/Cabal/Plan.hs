@@ -26,6 +26,7 @@ import Data.Text qualified as Text
 import Distribution.Package
 import Distribution.Parsec (eitherParsec, simpleParsec)
 import Distribution.Pretty (prettyShow)
+import Distribution.Types.BuildType (BuildType)
 import Distribution.Types.ComponentName
 import Distribution.Types.Version
 
@@ -69,6 +70,7 @@ data ConfiguredInplace = ConfiguredInplace
   , configuredInplaceRevision :: Revision
   , configuredInplaceComponentName :: Maybe ComponentName
   , configuredInplaceBuildSettings :: Maybe BuildSettings
+  , configuredInplaceBuildType :: Maybe BuildType
   }
   deriving (Show)
 
@@ -146,7 +148,8 @@ instance FromJSON ConfiguredInplace where
     pkg_revision <- v .: "pkg-revision"
     component_name <- v .:? "component-name"
     build_settings <- v .:? "build-settings"
-    return (ConfiguredInplace dist_dir src_dir build_info pkg_name pkg_version pkg_revision component_name build_settings)
+    build_type <- traverse (either fail pure . eitherParsec) =<< v .:? "build-type"
+    return (ConfiguredInplace dist_dir src_dir build_info pkg_name pkg_version pkg_revision component_name build_settings build_type)
   parseJSON invalid = typeMismatch "ConfiguredInplace" invalid
 
 instance FromJSON ConfiguredGlobal where
