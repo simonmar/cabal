@@ -1,7 +1,7 @@
 ---
 synopsis: "`plan.json` gives each unit's test and benchmark options"
 packages: [cabal-install]
-prs: TODO
+prs: 12676
 ---
 
 The `build-settings` of each configured unit in `plan.json` now has two more
