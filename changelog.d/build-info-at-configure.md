@@ -8,6 +8,9 @@ With `--enable-build-info`, `build-info.json` is now written when a package
 is configured, not just when it is built. So `cabal build --only-configure
 --enable-build-info` writes `build-info.json` without building anything.
 
+`--enable-build-info` on the command line now applies to every package that
+is configured, not only to the packages of the project.
+
 `build-info.json` also has several new fields:
 
 * under `package`: `components`, which names all of the package's buildable

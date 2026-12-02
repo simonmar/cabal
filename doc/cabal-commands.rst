@@ -170,6 +170,11 @@ Arguments and flags common to some or all commands are:
     is built. So ``cabal build --only-configure --enable-build-info`` writes
     the build information without building anything.
 
+    On the command line, ``--enable-build-info`` applies to every package
+    that is configured, not only to the packages of the project. For
+    example, a package from a repository that depends on a package of the
+    project is built in place, and it gets a ``build-info.json`` too.
+
     Each component has its build information after configure, in the
     ``build-info`` field. It includes what configure adds to the ``.cabal``
     file, for example the flags of the ``pkgconfig-depends``. Each field of
